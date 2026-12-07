@@ -26,7 +26,10 @@
  --------------------------------------------------------------------------
  */
 
-define('PLUGIN_LIBRESIGN_VERSION', '0.0.1');
+define('PLUGIN_LIBRESIGN_VERSION', '12.0.0');
+define('PLUGIN_LIBRESIGN_MIN_GLPI', '12.0.0');
+define('PLUGIN_LIBRESIGN_MAX_GLPI', '12.1.0');
+define('PLUGIN_LIBRESIGN_MIN_PHP', '8.3');
 
 use Glpi\Http\Firewall;
 use Glpi\Http\SessionManager;
@@ -90,11 +93,11 @@ function plugin_version_libresign() {
       'homepage'       => 'https://librecode.coop',
       'requirements'   => [
          'glpi' => [
-            'min' => '11.0.7',
-            'max' => '11.1.0'
+            'min' => PLUGIN_LIBRESIGN_MIN_GLPI,
+            'max' => PLUGIN_LIBRESIGN_MAX_GLPI
          ],
          'php' => [
-            'min' => '8.2'
+            'min' => PLUGIN_LIBRESIGN_MIN_PHP
          ]
       ]
    ];
@@ -109,14 +112,20 @@ function plugin_version_libresign() {
 function plugin_libresign_check_prerequisites() {
    $plugin = new Plugin();
 
-   //Version check is not done by core in GLPI < 9.2 but has to be delegated to core in GLPI >= 9.2.
    $version = preg_replace('/^((\d+\.?)+).*$/', '$1', GLPI_VERSION);
-   if (version_compare($version, '11.0.7', '<') || version_compare($version, '11.1.0', '>=')) {
-      echo "This plugin requires GLPI >= 11.0.7 and < 11.1.0";
+   if (
+      version_compare($version, PLUGIN_LIBRESIGN_MIN_GLPI, '<')
+      || version_compare($version, PLUGIN_LIBRESIGN_MAX_GLPI, '>=')
+   ) {
+      echo sprintf(
+         'This plugin requires GLPI >= %s and < %s',
+         PLUGIN_LIBRESIGN_MIN_GLPI,
+         PLUGIN_LIBRESIGN_MAX_GLPI
+      );
       return false;
    }
-   if (version_compare(PHP_VERSION, '8.2', '<')) {
-      echo "This plugin requires PHP >= 8.2";
+   if (version_compare(PHP_VERSION, PLUGIN_LIBRESIGN_MIN_PHP, '<')) {
+      echo sprintf('This plugin requires PHP >= %s', PLUGIN_LIBRESIGN_MIN_PHP);
       return false;
    }
    if (!$plugin->isInstalled('pdf') || !$plugin->isActivated('pdf')) {

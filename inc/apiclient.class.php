@@ -4,8 +4,8 @@ use Glpi\Api\APIRest;
 
 class LibresignAPIClient extends APIRest
 {
-    /** @var DBmysqlIterator */
-    private $iterator;
+    /** @var array<int, array<string, mixed>> */
+    private array $signers = [];
     /** @var PluginLibresignConfig */
     private $config;
 
@@ -19,46 +19,58 @@ class LibresignAPIClient extends APIRest
         $this->config = new PluginLibresignConfig();
         $this->config->getFromDB(1);
 
-        // Initialize entities
-        Session::initEntityProfiles($this->config->fields['system_user_id']);
-        // use first profile
-        Session::changeProfile(key($_SESSION['glpiprofiles']));
+        $systemUser = new User();
+        $systemUserId = (int) $this->config->fields['system_user_id'];
+        if (!$systemUserId || !$systemUser->getFromDB($systemUserId) || !$systemUser->fields['is_active']) {
+            throw new RuntimeException(t_libresign('The configured system user is invalid or inactive.'));
+        }
+
+        $_SESSION['glpiID'] = $systemUserId;
+        $_SESSION['glpidefault_entity'] = $systemUser->fields['entities_id'];
+        $_SESSION['glpi_use_mode'] = $systemUser->fields['use_mode'];
         $_SESSION['glpiname'] = 'apirest-libresign';
+
+        Session::initEntityProfiles($systemUserId);
+        $profileId = array_key_first($_SESSION['glpiprofiles']);
+        if ($profileId === null) {
+            throw new RuntimeException(t_libresign('The configured system user has no GLPI profile.'));
+        }
+        Session::changeProfile($profileId);
     }
 
-    public function saveSignedFile(string $uuid, string &$filename)
+    public function saveSignedFile(string $uuid)
     {
         $iterator = $this->getSigners($uuid);
         if (!count($iterator)) {
             return;
         }
-        $signer = $iterator->next();
-        $filename = basename($filename);
-
-        $doc = new Document();
-        $data = [
-            'itemtype' => 'Ticket',
-            'items_id' => $signer['ticket_id'],
-            'tickets_id' => $signer['ticket_id'],
-            'filename' => $filename,
-            'mime' => 'application/pdf',
-            'comment' => $this->config->fields['default_accept_comment']
-        ];
-        // $doc->check(-1, CREATE, $data);
-
-        // Prefix with random value
-        $filename = uniqid('', true) . $filename;
-
-        $uploadHandler = new GLPIUploadHandler([
-            'param_name' => 'file',
-            'accept_file_types' => '/\.(pdf)$/i',
-            'upload_dir' => $uploadDir = GLPI_UPLOAD_DIR . '/libresign/files/',
+        $signer = reset($iterator);
+        $response = GLPIUploadHandler::uploadFiles([
+            'name' => 'file',
             'print_response' => false
         ]);
-        $response = $uploadHandler->get_response();
-        $data['filepath'] = str_replace(GLPI_DOC_DIR, '', $uploadDir) . $response['file'][0]->name;
-        $data['sha1sum'] = sha1_file($uploadDir . $response['file'][0]->name);
-        $doc->add($data);
+        $uploadedFile = $response['file'][0] ?? null;
+        if (!$uploadedFile || isset($uploadedFile->error)) {
+            throw new RuntimeException(
+                $uploadedFile->error ?? t_libresign('Unable to store the signed document upload.')
+            );
+        }
+
+        $doc = new Document();
+        $documentId = $doc->add([
+            'itemtype' => Ticket::class,
+            'items_id' => $signer['ticket_id'],
+            'tickets_id' => $signer['ticket_id'],
+            '_filename' => [$uploadedFile->name],
+            '_prefix_filename' => [$uploadedFile->prefix],
+            '_tag_filename' => [Rule::getUuid()],
+            'mime' => 'application/pdf',
+            'comment' => $this->config->fields['default_accept_comment'],
+            '_only_if_upload_succeed' => true
+        ]);
+        if (!$documentId) {
+            throw new RuntimeException(t_libresign('Unable to attach the signed document to the ticket.'));
+        }
 
         $this->markRequestAsSigned($uuid);
         $this->saveValidation();
@@ -77,40 +89,65 @@ class LibresignAPIClient extends APIRest
 
     private function saveValidation()
     {
-        $validation = new TicketValidation();
-        $signer = $this->iterator->current();
-        do {
-            $validation->update([
+        foreach ($this->signers as $signer) {
+            $validation = new TicketValidation();
+            $updated = $validation->update([
                 'id' => $signer['validation_id'],
                 'users_id_validate' => $signer['user_id'],
                 'comment_validation' => $this->config->fields['default_accept_comment'],
                 'validation_date' => date('Y-m-d H:i:s'),
                 'status' => CommonITILValidation::ACCEPTED
             ]);
-        } while ($signer = $this->iterator->next());
+            if (!$updated) {
+                throw new RuntimeException(t_libresign('Unable to accept the ticket validation.'));
+            }
+        }
     }
 
     private function getSigners($uuid)
     {
         global $DB;
+
         $validationTable = TicketValidation::getTable();
-        $this->iterator = $DB->request(sprintf(
-            "SELECT file.ticket_id, file.user_id, %s.id AS validation_id
-            FROM glpi_plugin_libresign_files AS file
-            INNER JOIN %s
-                ON %s.users_id_validate = file.user_id
-                AND %s.tickets_id = file.ticket_id
-            WHERE file.file_uuid = '%s'",
-            $validationTable,
-            $validationTable,
-            $validationTable,
-            $validationTable,
-            $DB->escape($uuid)
-        ));
-        if (!count($this->iterator)) {
-            $this->returnError('Invalid UUID');
-            return;
+        $relations = $DB->request([
+            'SELECT' => ['ticket_id', 'user_id', 'response_date'],
+            'FROM' => 'glpi_plugin_libresign_files',
+            'WHERE' => ['file_uuid' => $uuid]
+        ]);
+
+        $this->signers = [];
+        $hasRelation = false;
+        $hasPendingRelation = false;
+        foreach ($relations as $relation) {
+            $hasRelation = true;
+            if ($relation['response_date'] !== null) {
+                continue;
+            }
+            $hasPendingRelation = true;
+            $validations = $DB->request([
+                'SELECT' => [
+                    'id AS validation_id',
+                    'tickets_id AS ticket_id',
+                    'users_id_validate AS user_id'
+                ],
+                'FROM' => $validationTable,
+                'WHERE' => [
+                    'tickets_id' => $relation['ticket_id'],
+                    'users_id_validate' => $relation['user_id']
+                ]
+            ]);
+            foreach ($validations as $validation) {
+                $this->signers[] = $validation;
+            }
         }
-        return $this->iterator;
+
+        if ($hasRelation && !$hasPendingRelation) {
+            return [];
+        }
+        if (!count($this->signers)) {
+            $this->returnError('Invalid UUID');
+            return [];
+        }
+        return $this->signers;
     }
 }

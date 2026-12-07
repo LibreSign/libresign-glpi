@@ -1,11 +1,7 @@
 <?php
 
-use Glpi\Marketplace\Api\Plugins;
+use GuzzleHttp\Client;
 
-class PluginLibresignHttpclient extends Plugins
+class PluginLibresignHttpclient extends Client
 {
-    public function __call($method, $args)
-    {
-        return call_user_func_array([$this->httpClient, $method], $args);
-    }
 }

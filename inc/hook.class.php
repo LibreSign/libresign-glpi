@@ -6,10 +6,14 @@ class PluginLibresignHook extends CommonDBTM
 {
     public static function itemUpdate(TicketValidation $ticket)
     {
+        if (!in_array('comment_submission', $ticket->updates, true)) {
+            return;
+        }
+
         try {
             $iterator = self::getSignRequests([
-                'ticket_id' => $ticket->input['tickets_id'],
-                'user_id' => $ticket->input['users_id_validate']
+                'ticket_id' => $ticket->input['tickets_id'] ?? $ticket->fields['tickets_id'],
+                'user_id' => $ticket->input['users_id_validate'] ?? $ticket->fields['users_id_validate']
             ]);
             if (!count($iterator)) {
                 throw new Exception(t_libresign('No signer found'));
@@ -30,7 +34,7 @@ class PluginLibresignHook extends CommonDBTM
                 );
             }
         } catch (\Exception $e) {
-            $ticket->input = null;
+            $ticket->input = false;
             Session::addMessageAfterRedirect(
                 sprintf(
                     t_libresign('Failure on send update sign in LibreSign. Error: %s.'),
@@ -76,7 +80,7 @@ class PluginLibresignHook extends CommonDBTM
             self::requestDeleteSigner($row['file_uuid'], $row['email']);
             self::deleteRelation($row['file_uuid'], $ticket);
         } catch (\Exception $e) {
-            $ticket->input = null;
+            $ticket->input = false;
             Session::addMessageAfterRedirect(
                 sprintf(
                     t_libresign('Failure on send delete sign in LibreSign. Error: %s.'),
@@ -195,7 +199,7 @@ class PluginLibresignHook extends CommonDBTM
             $uuid = self::requestSign($method, $config, $options);
             self::insertRelation($uuid, $ticket);
         } catch (\Exception $e) {
-            $ticket->input = null;
+            $ticket->input = false;
             Session::addMessageAfterRedirect(
                 sprintf(
                     t_libresign('Failure on send file to sign in LibreSign. Error: %s.'),

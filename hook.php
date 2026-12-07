@@ -35,16 +35,19 @@ function plugin_libresign_install() {
    global $DB;
 
    if (!$DB->tableExists("glpi_plugin_libresign_files")) {
-      $query = "CREATE TABLE glpi.glpi_plugin_libresign_files (
-                  ticket_id int(11) NOT NULL,
-                  request_date timestamp DEFAULT now() NOT NULL,
-                  response_date timestamp DEFAULT NULL NULL,
-                  user_id int(11) NOT NULL,
-                  file_uuid varchar(36) NOT NULL
+      $query = "CREATE TABLE `glpi_plugin_libresign_files` (
+                  `ticket_id` int unsigned NOT NULL,
+                  `request_date` timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
+                  `response_date` timestamp DEFAULT NULL,
+                  `user_id` int unsigned NOT NULL,
+                  `file_uuid` varchar(36) NOT NULL,
+                  INDEX (`ticket_id`),
+                  INDEX (`user_id`),
+                  INDEX (`file_uuid`)
                )
                ENGINE=InnoDB
-               DEFAULT CHARSET=utf8
-               COLLATE=utf8_unicode_ci;";
+               DEFAULT CHARSET=utf8mb4
+               COLLATE=utf8mb4_unicode_ci;";
       if ($DB->doQuery($query) === false) {
          throw new RuntimeException($DB->error());
       }
@@ -52,7 +55,7 @@ function plugin_libresign_install() {
 
    if (!$DB->tableExists('glpi_plugin_libresign_configs')) {
       $query = "CREATE TABLE `glpi_plugin_libresign_configs`(
-                  `id` int(11) NOT NULL,
+                  `id` int unsigned NOT NULL,
                   `nextcloud_url`  VARCHAR(255) NULL,
                   `username`  VARCHAR(255) NULL,
                   `password`  VARCHAR(255) NULL,
@@ -61,32 +64,16 @@ function plugin_libresign_install() {
                   `default_filename`  VARCHAR(255) NULL,
                   `default_request_comment`  TEXT NULL,
                   `default_accept_comment`  TEXT NULL,
-                  `system_user_id` int(11) NOT NULL DEFAULT 0,
-                  `date_mod` datetime default NULL,
+                  `system_user_id` int unsigned NOT NULL DEFAULT 0,
+                  `date_mod` timestamp DEFAULT NULL,
                   PRIMARY KEY  (`id`)
-                ) ENGINE=InnoDB  DEFAULT CHARSET=utf8 COLLATE=utf8_unicode_ci";
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
       if ($DB->doQuery($query) === false) {
          throw new RuntimeException(
             'Error in creating glpi_plugin_libresign_configs<br>' . $DB->error()
          );
       }
 
-      $DB->insertOrDie(
-         'glpi_plugin_libresign_configs', [
-            'id' => 1,
-            'nextcloud_url' => '$DOMAIN/apps/libresign/api/0.1/sign/register',
-            'username' => null,
-            'password' => null,
-            'callback_token' => bin2hex(random_bytes(32)),
-            'default_display_name' => 'firstname',
-            'default_filename' => t_libresign('Accept'),
-            'default_request_comment' => t_libresign('Validate GLPI Ticket'),
-            'default_accept_comment' => t_libresign('Digitally signed on LibreSign'),
-            'system_user_id' => 0,
-            'date_mod' => null
-         ],
-         'Error during update glpi_plugin_pdf_configs<br>' . $DB->error()
-      );
    } elseif (!$DB->fieldExists('glpi_plugin_libresign_configs', 'callback_token')) {
       $query = "ALTER TABLE `glpi_plugin_libresign_configs`
                   ADD COLUMN `callback_token` VARCHAR(64) NULL
@@ -101,6 +88,32 @@ function plugin_libresign_install() {
       ], [
          'id' => 1
       ]);
+   }
+
+   $config = $DB->request([
+      'COUNT' => 'count',
+      'FROM' => 'glpi_plugin_libresign_configs',
+      'WHERE' => ['id' => 1]
+   ])->current();
+   if ((int) $config['count'] === 0) {
+      $inserted = $DB->insert('glpi_plugin_libresign_configs', [
+         'id' => 1,
+         'nextcloud_url' => '$DOMAIN/apps/libresign/api/0.1/sign/register',
+         'username' => null,
+         'password' => null,
+         'callback_token' => bin2hex(random_bytes(32)),
+         'default_display_name' => 'firstname',
+         'default_filename' => t_libresign('Accept'),
+         'default_request_comment' => t_libresign('Validate GLPI Ticket'),
+         'default_accept_comment' => t_libresign('Digitally signed on LibreSign'),
+         'system_user_id' => 0,
+         'date_mod' => null
+      ]);
+      if (!$inserted) {
+         throw new RuntimeException(
+            'Error while creating the LibreSign default configuration: ' . $DB->error()
+         );
+      }
    }
    return true;
 }
