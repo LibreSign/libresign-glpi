@@ -32,6 +32,16 @@ if (
 ) {
     throw new BadRequestHttpException('The callback file must be a valid PDF upload.');
 }
+$uploadedFile = $_FILES['file']['tmp_name'] ?? '';
+$detectedMime = $uploadedFile !== '' && is_readable($uploadedFile)
+    ? (new finfo(FILEINFO_MIME_TYPE))->file($uploadedFile)
+    : false;
+$pdfHeader = $uploadedFile !== '' && is_readable($uploadedFile)
+    ? file_get_contents($uploadedFile, false, null, 0, 5)
+    : false;
+if ($detectedMime !== 'application/pdf' || $pdfHeader !== '%PDF-') {
+    throw new BadRequestHttpException('The callback file content is not a valid PDF.');
+}
 
 $apiclient = new LibresignAPIClient([
     'upload_url' => 1

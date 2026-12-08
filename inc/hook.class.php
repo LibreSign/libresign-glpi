@@ -128,6 +128,7 @@ class PluginLibresignHook extends CommonDBTM
                 'file.file_uuid',
                 'file.user_id',
                 'file.response_date',
+                'file.documents_id',
                 UserEmail::getTable() . '.email'
             ],
             'FROM' => 'glpi_plugin_libresign_files AS file',
@@ -179,7 +180,7 @@ class PluginLibresignHook extends CommonDBTM
             ]);
             if (count($iterator)) {
                 foreach ($iterator as $row) {
-                    if ($row['response_date']) {
+                    if ($row['response_date'] || $row['documents_id']) {
                         throw new Exception(t_libresign(
                             'File already signed by %s, impossible to add another subscriber. ' .
                             'Delete all signers, the signed file and request new signatures.'

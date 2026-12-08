@@ -41,13 +41,32 @@ class LibresignAPIClient extends APIRest
 
     public function saveSignedFile(string $uuid)
     {
+        global $DB;
+
+        $lockName = 'libresign:' . substr(hash('sha256', $uuid), 0, 40);
+        if (!$DB->getLock($lockName)) {
+            throw new RuntimeException(t_libresign('Another callback for this signature request is already being processed.'));
+        }
+
+        try {
+            $this->processSignedFile($uuid);
+        } finally {
+            $DB->releaseLock($lockName);
+        }
+    }
+
+    private function processSignedFile(string $uuid): void
+    {
+        global $DB;
+
         $iterator = $this->getSigners($uuid);
         if (!count($iterator)) {
             return;
         }
         $signer = reset($iterator);
         if ($this->documentId === null) {
-            $_FILES['file']['name'] = uniqid('', true) . $_FILES['file']['name'];
+            $uploadPrefix = substr(bin2hex(random_bytes(12)), 0, 23);
+            $_FILES['file']['name'] = $uploadPrefix . $_FILES['file']['name'];
             $response = GLPIUploadHandler::uploadFiles([
                 'name' => 'file',
                 'print_response' => false
@@ -60,22 +79,36 @@ class LibresignAPIClient extends APIRest
             }
 
             $doc = new Document();
-            $documentId = $doc->add([
-                'itemtype' => Ticket::class,
-                'items_id' => $signer['ticket_id'],
-                'tickets_id' => $signer['ticket_id'],
-                '_filename' => [$uploadedFile->name],
-                '_prefix_filename' => [$uploadedFile->prefix],
-                '_tag_filename' => [Rule::getUuid()],
-                'mime' => 'application/pdf',
-                'comment' => $this->config->fields['default_accept_comment'],
-                '_only_if_upload_succeed' => true
-            ]);
-            if (!$documentId) {
-                throw new RuntimeException(t_libresign('Unable to attach the signed document to the ticket.'));
+            $documentId = 0;
+            $DB->beginTransaction();
+            try {
+                $documentId = (int) $doc->add([
+                    'itemtype' => Ticket::class,
+                    'items_id' => $signer['ticket_id'],
+                    'tickets_id' => $signer['ticket_id'],
+                    '_filename' => [$uploadedFile->name],
+                    '_prefix_filename' => [$uploadedFile->prefix],
+                    '_tag_filename' => [Rule::getUuid()],
+                    'mime' => 'application/pdf',
+                    'comment' => $this->config->fields['default_accept_comment'],
+                    '_only_if_upload_succeed' => true
+                ]);
+                if (!$documentId) {
+                    throw new RuntimeException(t_libresign('Unable to attach the signed document to the ticket.'));
+                }
+                $this->storeDocumentId($uuid, $documentId);
+                $DB->commit();
+            } catch (Throwable $e) {
+                try {
+                    if ($documentId) {
+                        $doc->delete(['id' => $documentId], true);
+                    }
+                } finally {
+                    $DB->rollBack();
+                }
+                throw $e;
             }
-            $this->documentId = (int) $documentId;
-            $this->storeDocumentId($uuid, $this->documentId);
+            $this->documentId = $documentId;
         }
 
         $this->saveValidation();
@@ -114,6 +147,18 @@ class LibresignAPIClient extends APIRest
             if ((int) $signer['status'] === CommonITILValidation::ACCEPTED) {
                 continue;
             }
+            $this->saveValidationAsSigner($signer);
+        }
+    }
+
+    /** @param array<string, mixed> $signer */
+    private function saveValidationAsSigner(array $signer): void
+    {
+        global $DB;
+
+        $originalSession = $_SESSION;
+        try {
+            $this->initializeUserSession((int) $signer['user_id']);
             $validation = new TicketValidation();
             $updated = $validation->update([
                 'id' => $signer['validation_id'],
@@ -122,10 +167,36 @@ class LibresignAPIClient extends APIRest
                 'validation_date' => date('Y-m-d H:i:s'),
                 'status' => CommonITILValidation::ACCEPTED
             ]);
-            if (!$updated) {
+            $persisted = $DB->request([
+                'SELECT' => ['status'],
+                'FROM' => TicketValidation::getTable(),
+                'WHERE' => ['id' => $signer['validation_id']]
+            ])->current();
+            if (!$updated || (int) ($persisted['status'] ?? 0) !== CommonITILValidation::ACCEPTED) {
                 throw new RuntimeException(t_libresign('Unable to accept the ticket validation.'));
             }
+        } finally {
+            $_SESSION = $originalSession;
         }
+    }
+
+    private function initializeUserSession(int $userId): void
+    {
+        $user = new User();
+        if (!$user->getFromDB($userId) || !$user->fields['is_active']) {
+            throw new RuntimeException(t_libresign('The signature request user is invalid or inactive.'));
+        }
+
+        $_SESSION['glpiID'] = $userId;
+        $_SESSION['glpidefault_entity'] = $user->fields['entities_id'];
+        $_SESSION['glpi_use_mode'] = $user->fields['use_mode'];
+        $_SESSION['glpiname'] = 'apirest-libresign-signer';
+        Session::initEntityProfiles($userId);
+        $profileId = array_key_first($_SESSION['glpiprofiles']);
+        if ($profileId === null) {
+            throw new RuntimeException(t_libresign('The signature request user has no GLPI profile.'));
+        }
+        Session::changeProfile($profileId);
     }
 
     private function getSigners($uuid)
@@ -150,10 +221,21 @@ class LibresignAPIClient extends APIRest
             }
             if ($relation['documents_id'] !== null) {
                 $relationDocumentId = (int) $relation['documents_id'];
-                if ($this->documentId !== null && $this->documentId !== $relationDocumentId) {
-                    throw new RuntimeException(t_libresign('Inconsistent signed document references for this UUID.'));
+                if (!$this->isStoredDocumentValid($relationDocumentId, (int) $relation['ticket_id'])) {
+                    $DB->update('glpi_plugin_libresign_files', [
+                        'documents_id' => null,
+                        'response_date' => null
+                    ], [
+                        'file_uuid' => $uuid
+                    ]);
+                    $this->documentId = null;
+                    $isComplete = false;
+                } else {
+                    if ($this->documentId !== null && $this->documentId !== $relationDocumentId) {
+                        throw new RuntimeException(t_libresign('Inconsistent signed document references for this UUID.'));
+                    }
+                    $this->documentId = $relationDocumentId;
                 }
-                $this->documentId = $relationDocumentId;
             }
             $validations = $DB->request([
                 'SELECT' => [
@@ -185,5 +267,27 @@ class LibresignAPIClient extends APIRest
             return [];
         }
         return $this->signers;
+    }
+
+    private function isStoredDocumentValid(int $documentId, int $ticketId): bool
+    {
+        global $DB;
+
+        $document = new Document();
+        if (!$document->getFromDB($documentId)) {
+            return false;
+        }
+
+        $links = $DB->request([
+            'COUNT' => 'count',
+            'FROM' => Document_Item::getTable(),
+            'WHERE' => [
+                'documents_id' => $documentId,
+                'itemtype' => Ticket::class,
+                'items_id' => $ticketId
+            ]
+        ])->current();
+
+        return (int) ($links['count'] ?? 0) > 0;
     }
 }
