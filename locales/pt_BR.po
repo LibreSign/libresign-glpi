@@ -120,3 +120,43 @@ msgid ""
 msgstr ""
 "O usuário selecionado (%s) não tem %s válido. A solicitação não será criada, "
 "sem um %s."
+
+#: inc/config.class.php
+msgid "Support the LibreSign project"
+msgstr "Apoie o projeto LibreSign"
+
+#: inc/config.class.php
+msgid "LibreSign is free and open-source software. Help keep the project sustainable by sponsoring its development, reporting issues, improving documentation, translating, or contributing code."
+msgstr "O LibreSign é um software livre e de código aberto. Ajude a manter o projeto sustentável patrocinando seu desenvolvimento, relatando problemas, melhorando a documentação, traduzindo ou contribuindo com código."
+
+#: inc/config.class.php
+msgid "Sponsor on GitHub"
+msgstr "Patrocinar no GitHub"
+
+#: inc/config.class.php
+msgid "Contribute to the project"
+msgstr "Contribuir com o projeto"
+
+#: inc/config.class.php
+msgid "Join the community"
+msgstr "Participar da comunidade"
+
+#: inc/config.class.php
+msgid "Read the documentation"
+msgstr "Ler a documentação"
+
+#: inc/config.class.php
+msgid "Use LibreSign without self-hosting"
+msgstr "Use o LibreSign sem auto-hospedagem"
+
+#: inc/config.class.php
+msgid "Prefer not to install and maintain Nextcloud and LibreSign yourself? LibreCode offers managed LibreSign hosting and professional support for organizations."
+msgstr "Prefere não instalar e manter o Nextcloud e o LibreSign por conta própria? A LibreCode oferece hospedagem gerenciada do LibreSign e suporte profissional para organizações."
+
+#: inc/config.class.php
+msgid "View hosted plans"
+msgstr "Ver planos hospedados"
+
+#: inc/config.class.php
+msgid "Talk to LibreCode"
+msgstr "Falar com a LibreCode"
