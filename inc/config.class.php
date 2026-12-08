@@ -84,6 +84,7 @@ class PluginLibresignConfig extends CommonDBTM
         $config = self::getInstance();
 
         $config->showFormHeader();
+        self::showProjectInformation();
 
         echo "<tr class='tab_bg_2'>";
         echo "<td><label for='nextcloud_url'>" . t_libresign('URL of the API') . "</label></td>";
@@ -129,8 +130,6 @@ class PluginLibresignConfig extends CommonDBTM
         echo "<td><label for='system_user_id'>" . t_libresign('User ID that will be used to attach the signed file to the ticket.') . "</label></td>";
         echo "<td colspan='3'><input type='text' name='system_user_id' id='system_user_id' size='80' value='" . $config->fields["system_user_id"] . "'></td>";
         echo "</tr>";
-
-        self::showProjectInformation();
 
         $config->showFormButtons(['candel' => false]);
         return false;
