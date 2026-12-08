@@ -6,6 +6,7 @@ class LibresignAPIClient extends APIRest
 {
     /** @var array<int, array<string, mixed>> */
     private array $signers = [];
+    private ?int $documentId = null;
     /** @var PluginLibresignConfig */
     private $config;
 
@@ -45,51 +46,74 @@ class LibresignAPIClient extends APIRest
             return;
         }
         $signer = reset($iterator);
-        $response = GLPIUploadHandler::uploadFiles([
-            'name' => 'file',
-            'print_response' => false
-        ]);
-        $uploadedFile = $response['file'][0] ?? null;
-        if (!$uploadedFile || isset($uploadedFile->error)) {
-            throw new RuntimeException(
-                $uploadedFile->error ?? t_libresign('Unable to store the signed document upload.')
-            );
+        if ($this->documentId === null) {
+            $_FILES['file']['name'] = uniqid('', true) . $_FILES['file']['name'];
+            $response = GLPIUploadHandler::uploadFiles([
+                'name' => 'file',
+                'print_response' => false
+            ]);
+            $uploadedFile = $response['file'][0] ?? null;
+            if (!$uploadedFile || isset($uploadedFile->error)) {
+                throw new RuntimeException(
+                    $uploadedFile->error ?? t_libresign('Unable to store the signed document upload.')
+                );
+            }
+
+            $doc = new Document();
+            $documentId = $doc->add([
+                'itemtype' => Ticket::class,
+                'items_id' => $signer['ticket_id'],
+                'tickets_id' => $signer['ticket_id'],
+                '_filename' => [$uploadedFile->name],
+                '_prefix_filename' => [$uploadedFile->prefix],
+                '_tag_filename' => [Rule::getUuid()],
+                'mime' => 'application/pdf',
+                'comment' => $this->config->fields['default_accept_comment'],
+                '_only_if_upload_succeed' => true
+            ]);
+            if (!$documentId) {
+                throw new RuntimeException(t_libresign('Unable to attach the signed document to the ticket.'));
+            }
+            $this->documentId = (int) $documentId;
+            $this->storeDocumentId($uuid, $this->documentId);
         }
 
-        $doc = new Document();
-        $documentId = $doc->add([
-            'itemtype' => Ticket::class,
-            'items_id' => $signer['ticket_id'],
-            'tickets_id' => $signer['ticket_id'],
-            '_filename' => [$uploadedFile->name],
-            '_prefix_filename' => [$uploadedFile->prefix],
-            '_tag_filename' => [Rule::getUuid()],
-            'mime' => 'application/pdf',
-            'comment' => $this->config->fields['default_accept_comment'],
-            '_only_if_upload_succeed' => true
-        ]);
-        if (!$documentId) {
-            throw new RuntimeException(t_libresign('Unable to attach the signed document to the ticket.'));
-        }
-
-        $this->markRequestAsSigned($uuid);
         $this->saveValidation();
+        $this->markRequestAsSigned($uuid);
+    }
+
+    private function storeDocumentId(string $uuid, int $documentId): void
+    {
+        global $DB;
+
+        if (!$DB->update('glpi_plugin_libresign_files', [
+            'documents_id' => $documentId
+        ], [
+            'file_uuid' => $uuid
+        ])) {
+            throw new RuntimeException(t_libresign('Unable to save the signed document reference.'));
+        }
     }
 
     private function markRequestAsSigned(string $uuid)
     {
         global $DB;
 
-        $DB->update('glpi_plugin_libresign_files', [
+        if (!$DB->update('glpi_plugin_libresign_files', [
             'response_date' => date('Y-m-d H:i:s')
         ], [
             'file_uuid' => $uuid
-        ]);
+        ])) {
+            throw new RuntimeException(t_libresign('Unable to mark the signature request as completed.'));
+        }
     }
 
-    private function saveValidation()
+    private function saveValidation(): void
     {
         foreach ($this->signers as $signer) {
+            if ((int) $signer['status'] === CommonITILValidation::ACCEPTED) {
+                continue;
+            }
             $validation = new TicketValidation();
             $updated = $validation->update([
                 'id' => $signer['validation_id'],
@@ -110,38 +134,50 @@ class LibresignAPIClient extends APIRest
 
         $validationTable = TicketValidation::getTable();
         $relations = $DB->request([
-            'SELECT' => ['ticket_id', 'user_id', 'response_date'],
+            'SELECT' => ['ticket_id', 'user_id', 'response_date', 'documents_id'],
             'FROM' => 'glpi_plugin_libresign_files',
             'WHERE' => ['file_uuid' => $uuid]
         ]);
 
         $this->signers = [];
+        $this->documentId = null;
         $hasRelation = false;
-        $hasPendingRelation = false;
+        $isComplete = true;
         foreach ($relations as $relation) {
             $hasRelation = true;
-            if ($relation['response_date'] !== null) {
-                continue;
+            if ($relation['response_date'] === null) {
+                $isComplete = false;
             }
-            $hasPendingRelation = true;
+            if ($relation['documents_id'] !== null) {
+                $relationDocumentId = (int) $relation['documents_id'];
+                if ($this->documentId !== null && $this->documentId !== $relationDocumentId) {
+                    throw new RuntimeException(t_libresign('Inconsistent signed document references for this UUID.'));
+                }
+                $this->documentId = $relationDocumentId;
+            }
             $validations = $DB->request([
                 'SELECT' => [
                     'id AS validation_id',
                     'tickets_id AS ticket_id',
-                    'users_id_validate AS user_id'
+                    'items_id_target AS user_id',
+                    'status'
                 ],
                 'FROM' => $validationTable,
                 'WHERE' => [
                     'tickets_id' => $relation['ticket_id'],
-                    'users_id_validate' => $relation['user_id']
+                    'itemtype_target' => User::class,
+                    'items_id_target' => $relation['user_id']
                 ]
             ]);
             foreach ($validations as $validation) {
+                if ((int) $validation['status'] !== CommonITILValidation::ACCEPTED) {
+                    $isComplete = false;
+                }
                 $this->signers[] = $validation;
             }
         }
 
-        if ($hasRelation && !$hasPendingRelation) {
+        if ($hasRelation && $isComplete) {
             return [];
         }
         if (!count($this->signers)) {

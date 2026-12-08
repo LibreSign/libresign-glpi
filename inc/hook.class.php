@@ -13,12 +13,12 @@ class PluginLibresignHook extends CommonDBTM
         try {
             $iterator = self::getSignRequests([
                 'ticket_id' => $ticket->input['tickets_id'] ?? $ticket->fields['tickets_id'],
-                'user_id' => $ticket->input['users_id_validate'] ?? $ticket->fields['users_id_validate']
+                'user_id' => self::getValidatorUserId($ticket)
             ]);
             if (!count($iterator)) {
                 throw new Exception(t_libresign('No signer found'));
             }
-            $row = $iterator->next();
+            $row = $iterator->current();
             $signer['email'] = $row['email'];
             foreach ($ticket->updates as $field) {
                 switch ($field) {
@@ -34,7 +34,6 @@ class PluginLibresignHook extends CommonDBTM
                 );
             }
         } catch (\Exception $e) {
-            $ticket->input = false;
             Session::addMessageAfterRedirect(
                 sprintf(
                     t_libresign('Failure on send update sign in LibreSign. Error: %s.'),
@@ -71,12 +70,12 @@ class PluginLibresignHook extends CommonDBTM
         try {
             $iterator = self::getSignRequests([
                 'ticket_id' => $ticket->fields['tickets_id'],
-                'user_id' => $ticket->fields['users_id_validate']
+                'user_id' => self::getValidatorUserId($ticket)
             ]);
             if (!count($iterator)) {
                 throw new Exception(t_libresign('No signer found'));
             }
-            $row = $iterator->next();
+            $row = $iterator->current();
             self::requestDeleteSigner($row['file_uuid'], $row['email']);
             self::deleteRelation($row['file_uuid'], $ticket);
         } catch (\Exception $e) {
@@ -150,8 +149,14 @@ class PluginLibresignHook extends CommonDBTM
             if (strpos($_SERVER['REQUEST_URI'], 'ticketvalidation.form.php') === false) {
                 return;
             }
+            $validatorUserId = self::getValidatorUserId($ticket);
+            if (!$validatorUserId) {
+                throw new Exception(t_libresign('LibreSign only supports validations assigned to a user.'));
+            }
             $user = new User();
-            $user->getFromDB($ticket->input['users_id_validate']);
+            if (!$user->getFromDB($validatorUserId)) {
+                throw new Exception(t_libresign('The selected validation user was not found.'));
+            }
             $email = self::getUserEmail($user);
 
             include_once(Plugin::getPhpDir('libresign') . '/inc/config.class.php');
@@ -173,15 +178,14 @@ class PluginLibresignHook extends CommonDBTM
                 'ticket_id' => $ticket->input['tickets_id']
             ]);
             if (count($iterator)) {
-                while ($iterator->next()) {
-                    $row = $iterator->current();
+                foreach ($iterator as $row) {
                     if ($row['response_date']) {
                         throw new Exception(t_libresign(
                             'File already signed by %s, impossible to add another subscriber. ' .
                             'Delete all signers, the signed file and request new signatures.'
                         ));
                     }
-                    if ($row['user_id'] == $ticket->input['users_id_validate']) {
+                    if ((int) $row['user_id'] === $validatorUserId) {
                         throw new Exception(sprintf(
                             t_libresign('Signature already requested for %s'),
                             $displayName
@@ -272,7 +276,7 @@ class PluginLibresignHook extends CommonDBTM
         global $DB;
         $DB->insert('glpi_plugin_libresign_files', [
             'file_uuid' => $uuid,
-            'user_id' => $ticket->input['users_id_validate'],
+            'user_id' => self::getValidatorUserId($ticket),
             'ticket_id' => $ticket->input['tickets_id'],
             'request_date' => date('Y-m-d H:i:s')
         ]);
@@ -282,7 +286,7 @@ class PluginLibresignHook extends CommonDBTM
     {
         global $DB;
 
-        $userId = $ticket->input['users_id_validate'] ?? $ticket->fields['users_id_validate'] ?? null;
+        $userId = self::getValidatorUserId($ticket);
         $ticketId = $ticket->input['tickets_id'] ?? $ticket->fields['tickets_id'] ?? null;
 
         $DB->delete('glpi_plugin_libresign_files', [
@@ -290,6 +294,27 @@ class PluginLibresignHook extends CommonDBTM
             'user_id' => $userId,
             'ticket_id' => $ticketId
         ]);
+    }
+
+    private static function getValidatorUserId(TicketValidation $ticket): int
+    {
+        $targetType = $ticket->input['itemtype_target']
+            ?? $ticket->fields['itemtype_target']
+            ?? null;
+        $targetId = (int) (
+            $ticket->input['items_id_target']
+            ?? $ticket->fields['items_id_target']
+            ?? 0
+        );
+        if ($targetType === User::class && $targetId > 0) {
+            return $targetId;
+        }
+
+        return (int) (
+            $ticket->input['users_id_validate']
+            ?? $ticket->fields['users_id_validate']
+            ?? 0
+        );
     }
 
     private static function getPdf(TicketValidation $ticketValidation)

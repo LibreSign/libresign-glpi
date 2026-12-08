@@ -33,6 +33,7 @@ define('PLUGIN_LIBRESIGN_MIN_PHP', '8.3');
 
 use Glpi\Http\Firewall;
 use Glpi\Http\SessionManager;
+use Glpi\Config\ProxyExclusion;
 
 function plugin_libresign_boot() {
    SessionManager::registerPluginStatelessPath('libresign', '#^/front/apirest\.php$#');
@@ -45,12 +46,19 @@ function plugin_libresign_boot() {
  * @return void
  */
 function plugin_init_libresign() {
-   global $PLUGIN_HOOKS;
+   global $CFG_GLPI, $PLUGIN_HOOKS;
 
    $PLUGIN_HOOKS['csrf_compliant']['libresign'] = true;
    Firewall::addPluginStrategyForLegacyScripts('libresign', '#^/front/apirest\.php$#', Firewall::STRATEGY_NO_CHECK);
 
    Plugin::registerClass('PluginLibresignConfig', ['addtabon' => 'Config']);
+   $CFG_GLPI['possible_proxy_exclusions']->addExclusion(
+      new ProxyExclusion(
+         PluginLibresignConfig::class,
+         'LibreSign',
+         t_libresign('LibreSign API calls')
+      )
+   );
    $PLUGIN_HOOKS['config_page']['libresign'] = 'front/config.form.php';
 
    include_once(Plugin::getPhpDir('libresign')."/inc/config.class.php");

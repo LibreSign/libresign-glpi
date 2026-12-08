@@ -38,18 +38,31 @@ function plugin_libresign_install() {
       $query = "CREATE TABLE `glpi_plugin_libresign_files` (
                   `ticket_id` int unsigned NOT NULL,
                   `request_date` timestamp DEFAULT CURRENT_TIMESTAMP NOT NULL,
-                  `response_date` timestamp DEFAULT NULL,
+                  `response_date` timestamp NULL DEFAULT NULL,
                   `user_id` int unsigned NOT NULL,
                   `file_uuid` varchar(36) NOT NULL,
+                  `documents_id` int unsigned DEFAULT NULL,
                   INDEX (`ticket_id`),
                   INDEX (`user_id`),
-                  INDEX (`file_uuid`)
+                  INDEX (`file_uuid`),
+                  INDEX (`documents_id`)
                )
                ENGINE=InnoDB
                DEFAULT CHARSET=utf8mb4
                COLLATE=utf8mb4_unicode_ci;";
       if ($DB->doQuery($query) === false) {
          throw new RuntimeException($DB->error());
+      }
+   }
+
+   if (!$DB->fieldExists('glpi_plugin_libresign_files', 'documents_id')) {
+      $query = "ALTER TABLE `glpi_plugin_libresign_files`
+                  ADD COLUMN `documents_id` int unsigned DEFAULT NULL AFTER `file_uuid`,
+                  ADD INDEX (`documents_id`)";
+      if ($DB->doQuery($query) === false) {
+         throw new RuntimeException(
+            'Error while adding documents_id to glpi_plugin_libresign_files<br>' . $DB->error()
+         );
       }
    }
 
@@ -65,7 +78,7 @@ function plugin_libresign_install() {
                   `default_request_comment`  TEXT NULL,
                   `default_accept_comment`  TEXT NULL,
                   `system_user_id` int unsigned NOT NULL DEFAULT 0,
-                  `date_mod` timestamp DEFAULT NULL,
+                  `date_mod` timestamp NULL DEFAULT NULL,
                   PRIMARY KEY  (`id`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
       if ($DB->doQuery($query) === false) {
