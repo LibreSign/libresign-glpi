@@ -1,5 +1,6 @@
 # Install
 
+* Install version 4.2.0 (or newer in the 4.2 series) of the [GLPI PDF plugin](https://github.com/pluginsGLPI/pdf/releases), which supports GLPI 12
 * Download [latest release of plugin](https://github.com/LibreSign/libresign-glpi/releases)
 * Extract in plugin directory
 * Go to `Setup` > `Plugin`

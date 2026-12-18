@@ -26,10 +26,14 @@
  --------------------------------------------------------------------------
  */
 
-define('PLUGIN_LIBRESIGN_VERSION', '0.0.1');
+define('PLUGIN_LIBRESIGN_VERSION', '12.0.0');
+define('PLUGIN_LIBRESIGN_MIN_GLPI', '12.0.0');
+define('PLUGIN_LIBRESIGN_MAX_GLPI', '12.1.0');
+define('PLUGIN_LIBRESIGN_MIN_PHP', '8.3');
 
 use Glpi\Http\Firewall;
 use Glpi\Http\SessionManager;
+use Glpi\Config\ProxyExclusion;
 
 function plugin_libresign_boot() {
    SessionManager::registerPluginStatelessPath('libresign', '#^/front/apirest\.php$#');
@@ -42,12 +46,19 @@ function plugin_libresign_boot() {
  * @return void
  */
 function plugin_init_libresign() {
-   global $PLUGIN_HOOKS;
+   global $CFG_GLPI, $PLUGIN_HOOKS;
 
    $PLUGIN_HOOKS['csrf_compliant']['libresign'] = true;
    Firewall::addPluginStrategyForLegacyScripts('libresign', '#^/front/apirest\.php$#', Firewall::STRATEGY_NO_CHECK);
 
    Plugin::registerClass('PluginLibresignConfig', ['addtabon' => 'Config']);
+   $CFG_GLPI['possible_proxy_exclusions']->addExclusion(
+      new ProxyExclusion(
+         PluginLibresignConfig::class,
+         'LibreSign',
+         t_libresign('LibreSign API calls')
+      )
+   );
    $PLUGIN_HOOKS['config_page']['libresign'] = 'front/config.form.php';
 
    include_once(Plugin::getPhpDir('libresign')."/inc/config.class.php");
@@ -90,11 +101,11 @@ function plugin_version_libresign() {
       'homepage'       => 'https://librecode.coop',
       'requirements'   => [
          'glpi' => [
-            'min' => '11.0.7',
-            'max' => '11.1.0'
+            'min' => PLUGIN_LIBRESIGN_MIN_GLPI,
+            'max' => PLUGIN_LIBRESIGN_MAX_GLPI
          ],
          'php' => [
-            'min' => '8.2'
+            'min' => PLUGIN_LIBRESIGN_MIN_PHP
          ]
       ]
    ];
@@ -109,14 +120,20 @@ function plugin_version_libresign() {
 function plugin_libresign_check_prerequisites() {
    $plugin = new Plugin();
 
-   //Version check is not done by core in GLPI < 9.2 but has to be delegated to core in GLPI >= 9.2.
    $version = preg_replace('/^((\d+\.?)+).*$/', '$1', GLPI_VERSION);
-   if (version_compare($version, '11.0.7', '<') || version_compare($version, '11.1.0', '>=')) {
-      echo "This plugin requires GLPI >= 11.0.7 and < 11.1.0";
+   if (
+      version_compare($version, PLUGIN_LIBRESIGN_MIN_GLPI, '<')
+      || version_compare($version, PLUGIN_LIBRESIGN_MAX_GLPI, '>=')
+   ) {
+      echo sprintf(
+         'This plugin requires GLPI >= %s and < %s',
+         PLUGIN_LIBRESIGN_MIN_GLPI,
+         PLUGIN_LIBRESIGN_MAX_GLPI
+      );
       return false;
    }
-   if (version_compare(PHP_VERSION, '8.2', '<')) {
-      echo "This plugin requires PHP >= 8.2";
+   if (version_compare(PHP_VERSION, PLUGIN_LIBRESIGN_MIN_PHP, '<')) {
+      echo sprintf('This plugin requires PHP >= %s', PLUGIN_LIBRESIGN_MIN_PHP);
       return false;
    }
    if (!$plugin->isInstalled('pdf') || !$plugin->isActivated('pdf')) {

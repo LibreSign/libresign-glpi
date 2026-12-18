@@ -5,7 +5,7 @@ use GuzzleHttp\Exception\RequestException;
 class PluginLibresignConfig extends CommonDBTM
 {
     private static $_instance = null;
-    public static $rightname         = 'config';
+    public static string $rightname = 'config';
 
     public static function canCreate(): bool
     {
@@ -84,6 +84,7 @@ class PluginLibresignConfig extends CommonDBTM
         $config = self::getInstance();
 
         $config->showFormHeader();
+        self::showProjectInformation();
 
         echo "<tr class='tab_bg_2'>";
         echo "<td><label for='nextcloud_url'>" . t_libresign('URL of the API') . "</label></td>";
@@ -132,6 +133,71 @@ class PluginLibresignConfig extends CommonDBTM
 
         $config->showFormButtons(['candel' => false]);
         return false;
+    }
+
+    private static function showProjectInformation(): void
+    {
+        $isPortuguese = str_starts_with((string) ($_SESSION['glpilanguage'] ?? ''), 'pt');
+        $pricingUrl = $isPortuguese
+            ? 'https://libresign.coop/pt-BR/pricing/'
+            : 'https://libresign.coop/pricing/';
+        $contactUrl = $isPortuguese
+            ? 'https://libresign.coop/pt-BR/contact-us/'
+            : 'https://libresign.coop/contact-us/';
+
+        $supportTitle = htmlescape(t_libresign('Support the LibreSign project'));
+        $supportText = htmlescape(t_libresign(
+            'LibreSign is free and open-source software. Help keep the project sustainable by sponsoring its development, reporting issues, improving documentation, translating, or contributing code.'
+        ));
+        $sponsorLabel = htmlescape(t_libresign('Sponsor on GitHub'));
+        $contributeLabel = htmlescape(t_libresign('Contribute to the project'));
+        $communityLabel = htmlescape(t_libresign('Join the community'));
+        $documentationLabel = htmlescape(t_libresign('Read the documentation'));
+
+        $hostingTitle = htmlescape(t_libresign('Use LibreSign without self-hosting'));
+        $hostingText = htmlescape(t_libresign(
+            'Prefer not to install and maintain Nextcloud and LibreSign yourself? LibreCode offers managed LibreSign hosting and professional support for organizations.'
+        ));
+        $plansLabel = htmlescape(t_libresign('View hosted plans'));
+        $contactLabel = htmlescape(t_libresign('Talk to LibreCode'));
+
+        echo "<tr class='tab_bg_2'>";
+        echo "<td colspan='4' class='p-3'>";
+        echo "<div class='row g-3'>";
+
+        echo "<div class='col-12 col-lg-6'>";
+        echo "<div class='card h-100 border-primary-subtle'>";
+        echo "<div class='card-body'>";
+        echo "<h3 class='card-title'><i class='ti ti-heart text-danger me-1' aria-hidden='true'></i>{$supportTitle}</h3>";
+        echo "<p class='text-secondary'>{$supportText}</p>";
+        echo "<div class='d-flex flex-wrap gap-2 mb-3'>";
+        echo "<a class='btn btn-primary' href='https://github.com/sponsors/libresign' target='_blank' rel='noopener noreferrer'><i class='ti ti-heart-handshake me-1' aria-hidden='true'></i>{$sponsorLabel}</a>";
+        echo "<a class='btn btn-outline-primary' href='https://github.com/LibreSign/libresign' target='_blank' rel='noopener noreferrer'><i class='ti ti-brand-github me-1' aria-hidden='true'></i>{$contributeLabel}</a>";
+        echo "</div>";
+        echo "<div class='d-flex flex-wrap gap-3'>";
+        echo "<a href='https://t.me/libresign' target='_blank' rel='noopener noreferrer'>{$communityLabel}</a>";
+        echo "<a href='https://docs.libresign.coop/' target='_blank' rel='noopener noreferrer'>{$documentationLabel}</a>";
+        echo "</div>";
+        echo "</div>";
+        echo "</div>";
+        echo "</div>";
+
+        echo "<div class='col-12 col-lg-6'>";
+        echo "<div class='card h-100 border-success-subtle'>";
+        echo "<div class='card-body'>";
+        echo "<h3 class='card-title'><i class='ti ti-cloud-check text-success me-1' aria-hidden='true'></i>{$hostingTitle}</h3>";
+        echo "<p class='text-secondary'>{$hostingText}</p>";
+        echo "<div class='d-flex flex-wrap gap-2'>";
+        echo "<a class='btn btn-success' href='{$pricingUrl}' target='_blank' rel='noopener noreferrer'><i class='ti ti-external-link me-1' aria-hidden='true'></i>{$plansLabel}</a>";
+        echo "<a class='btn btn-outline-success' href='{$contactUrl}' target='_blank' rel='noopener noreferrer'><i class='ti ti-message-circle me-1' aria-hidden='true'></i>{$contactLabel}</a>";
+        echo "</div>";
+        echo "</div>";
+        echo "</div>";
+        echo "</div>";
+
+        echo "</div>";
+        echo "</td>";
+        echo "</tr>";
     }
 
     public static function displayTabContentForItem(CommonGLPI $item, $tabnum = 1, $withtemplate = 0)
