@@ -3,7 +3,8 @@
     "prefer-stable": true,
     "require-dev": {
         "glpi-project/tools": ">=0.1",
-        "squizlabs/php_codesniffer": "^3.5"
+        "squizlabs/php_codesniffer": "^4.0",
+        "consolidation/robo": "^5.1"
     },
     "config": {
         "platform": {
